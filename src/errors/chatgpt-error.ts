@@ -1,4 +1,4 @@
-import { ChatgptErrorOption } from './sdk-types';
+import { ChatgptErrorOption } from '../types';
 
 /**
  * @desc ChatGPT 错误类

@@ -1,6 +1,5 @@
 import { defineConfig } from 'vite';
 import { Readable } from 'node:stream';
-import path from 'path';
 
 const OPENAI_DEV_PROXY_PREFIX = '/api/openai';
 const OPENAI_DEV_PROXY_PREFIX_WITH_SLASH = `${OPENAI_DEV_PROXY_PREFIX}/`;
@@ -114,11 +113,6 @@ export default defineConfig({
   root: 'example/client',
   envDir: '../../',
   envPrefix: 'OPENAI_',
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname),
-    },
-  },
   plugins: [
     {
       name: 'openai-dev-proxy',

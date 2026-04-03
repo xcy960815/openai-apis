@@ -172,20 +172,40 @@ if (res1.tool_calls?.length) {
 | `JsTiktokenTokenCounter` | 基于 `js-tiktoken` 的 Token 估算实现 |
 | `sdk-types.ts` | 对外类型定义汇总 |
 
-当前 `src/` 目录命名和职责是一一对应的：
+现在的 `src/` 目录按层次拆分，阅读路径会更清晰：
 
 ```text
 src/
-  chat-client.ts
-  client-core.ts
-  fetch-openai-transport.ts
-  in-memory-conversation-store.ts
-  js-tiktoken-token-counter.ts
-  sdk-types.ts
-  chatgpt-error.ts
-  content-transformer.ts
+  clients/
+    chat-client.ts
+    index.ts
+  core/
+    client-core.ts
+    content-transformer.ts
+    index.ts
+  errors/
+    chatgpt-error.ts
+    index.ts
+  stores/
+    in-memory-conversation-store.ts
+    index.ts
+  tokenizers/
+    js-tiktoken-token-counter.ts
+    js-tiktoken-shim.d.ts
+    index.ts
+  transports/
+    fetch-openai-transport.ts
+    index.ts
+  types/
+    sdk-types.ts
+    index.ts
+  __tests__/
+    clients/
+      chat-client.test.ts
   index.ts
 ```
+
+其中根入口 `src/index.ts` 只做聚合导出，真正的实现都按职责落在各自目录里。
 
 兼容性方面保留了两个旧名称导出：
 

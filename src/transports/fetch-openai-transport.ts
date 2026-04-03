@@ -8,8 +8,8 @@ import {
   FetchRequestInit,
   OpenAITransport,
   OpenAITransportOptions,
-} from './sdk-types';
-import { ChatgptError } from './chatgpt-error';
+} from '../types';
+import { ChatgptError } from '../errors';
 
 export class FetchOpenAITransport implements OpenAITransport {
   private readonly apiKey: string;

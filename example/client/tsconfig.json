@@ -17,11 +17,7 @@
     "types": [
       "vite/client"
     ],
-    "noEmit": true,
-    "baseUrl": ".",
-    "paths": {
-      "@/*": ["../*"]
-    }
+    "noEmit": true
   },
   "include": [
     "./main.ts",

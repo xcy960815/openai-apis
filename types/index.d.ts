@@ -462,18 +462,6 @@ declare namespace ChatClient {
     type ChatClientOptions = ChatClientOptionsAlias;
 }
 
-declare class FetchOpenAITransport implements OpenAITransport {
-    private readonly apiKey;
-    private readonly apiBaseUrl;
-    private readonly organization?;
-    constructor(options: OpenAITransportOptions);
-    request<R extends object>(path: string, requestInit: FetchRequestInit, abortSignal: AbortSignal): Promise<AnswerResponse<R> | void>;
-    private buildApiUrl;
-    private buildHeaders;
-    private createParser;
-    private streamAsyncIterable;
-}
-
 declare class InMemoryConversationStore implements ConversationStore {
     private readonly messageStore;
     get(messageId: string): Promise<Conversation | undefined>;
@@ -491,6 +479,18 @@ declare class JsTiktokenTokenCounter implements TokenCounter {
  * @deprecated Use `JsTiktokenTokenCounter` instead.
  */
 declare class Gpt3TokenizerTokenCounter extends JsTiktokenTokenCounter {
+}
+
+declare class FetchOpenAITransport implements OpenAITransport {
+    private readonly apiKey;
+    private readonly apiBaseUrl;
+    private readonly organization?;
+    constructor(options: OpenAITransportOptions);
+    request<R extends object>(path: string, requestInit: FetchRequestInit, abortSignal: AbortSignal): Promise<AnswerResponse<R> | void>;
+    private buildApiUrl;
+    private buildHeaders;
+    private createParser;
+    private streamAsyncIterable;
 }
 
 export { ChatClient, ChatgptError, ClientCore as ClientBase, ClientCore, FetchOpenAITransport, Gpt3TokenizerTokenCounter, InMemoryConversationStore, JsTiktokenTokenCounter, RoleEnum };

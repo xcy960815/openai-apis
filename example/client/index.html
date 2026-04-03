@@ -126,6 +126,43 @@
             gap: 8px;
         }
 
+        .input-with-icon {
+            position: relative;
+        }
+
+        .input-with-icon input {
+            padding-right: 42px;
+        }
+
+        .input-icon-btn {
+            position: absolute;
+            top: 50%;
+            right: 10px;
+            transform: translateY(-50%);
+            width: 24px;
+            height: 24px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border: none;
+            background: transparent;
+            color: #666;
+            cursor: pointer;
+            padding: 0;
+            border-radius: 50%;
+            transition: background-color 0.2s, color 0.2s;
+        }
+
+        .input-icon-btn:hover {
+            background: #f0f0f0;
+            color: #333;
+        }
+
+        .input-icon-btn:focus-visible {
+            outline: 2px solid #007bff;
+            outline-offset: 2px;
+        }
+
         .input-with-btn input,
         .input-with-btn select {
             flex: 1;
@@ -344,7 +381,17 @@
         <div id="settings-panel" class="settings-panel">
             <div class="form-group">
                 <label>API Key</label>
-                <input id="config-apiKey" type="password" placeholder="sk-..." />
+                <div class="input-with-icon">
+                    <input id="config-apiKey" type="password" placeholder="sk-..." />
+                    <button
+                        id="toggle-apiKey-visibility"
+                        class="input-icon-btn"
+                        type="button"
+                        title="Show API Key"
+                        aria-label="Show API Key"
+                        aria-pressed="false"
+                    >👁️</button>
+                </div>
             </div>
             <div class="form-group">
                 <label>API Base URL</label>

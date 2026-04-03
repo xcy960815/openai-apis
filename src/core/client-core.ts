@@ -12,13 +12,13 @@ import {
   OpenAITransport,
   TokenCountOptions,
   TokenCounter,
-} from './sdk-types';
+} from '../types';
 import { v4 as uuidv4 } from 'uuid';
-import { InMemoryConversationStore } from './in-memory-conversation-store';
+import { InMemoryConversationStore } from '../stores';
 import { createContentTransformer } from './content-transformer';
-import { ChatgptError } from './chatgpt-error';
-import { Gpt3TokenizerTokenCounter } from './js-tiktoken-token-counter';
-import { FetchOpenAITransport } from './fetch-openai-transport';
+import { ChatgptError } from '../errors';
+import { Gpt3TokenizerTokenCounter } from '../tokenizers';
+import { FetchOpenAITransport } from '../transports';
 
 /**
  * @description 客户端核心运行时，负责组合 transport、store、token counter 等公共能力
@@ -322,4 +322,4 @@ export class ClientCore {
 }
 
 export { ClientCore as ClientBase };
-export { ChatgptError } from './chatgpt-error';
+export { ChatgptError } from '../errors';

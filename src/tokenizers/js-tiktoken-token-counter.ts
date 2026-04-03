@@ -2,7 +2,7 @@ import { Tiktoken } from 'js-tiktoken/lite';
 import cl100kBase from 'js-tiktoken/ranks/cl100k_base';
 import o200kBase from 'js-tiktoken/ranks/o200k_base';
 
-import { TokenCountOptions, TokenCounter } from './sdk-types';
+import { TokenCountOptions, TokenCounter } from '../types';
 
 const O200K_MODEL_PATTERNS = [/^gpt-5/i, /^gpt-4o/i, /^gpt-4\.1/i, /^o[1-9]/i];
 
