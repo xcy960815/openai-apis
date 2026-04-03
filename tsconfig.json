@@ -3,6 +3,7 @@
     "target": "ES2015",
     "module": "esnext",
     "rootDir": "./src",
+    "outDir": "./temp",
     "declaration": true, //自动生成 type 类型声明文件
     "declarationDir": "./temp",
     "strict": true,
