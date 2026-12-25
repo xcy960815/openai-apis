@@ -8,11 +8,11 @@ import {
   ChatRequestMessage,
   Conversation,
   ToolCall,
-} from '../types';
-import { ClientCore } from '../core';
+} from '../types/sdk-types';
+import { ClientCore } from '../core/client-core';
 
-type ChatClientAssistantConversationAlias = import('../types').AssistantConversation;
-type ChatClientOptionsAlias = import('../types').ChatClientOptions;
+type ChatClientAssistantConversationAlias = import('../types/sdk-types').AssistantConversation;
+type ChatClientOptionsAlias = import('../types/sdk-types').ChatClientOptions;
 
 const MODEL = 'gpt-5-mini';
 
@@ -353,13 +353,13 @@ export class ChatClient extends ClientCore {
  * @desc gpt 模型模块
  */
 export namespace ChatClient {
-  export type RequestMessage = import('../types').ChatRequestMessage;
-  export type RequestParams = import('../types').ChatRequestParams;
-  export type ResponseMessage = import('../types').ChatResponseMessage;
-  export type ResponseDelta = import('../types').ChatResponseDelta;
-  export type ResponseChoice = import('../types').ChatResponseChoice;
-  export type Response = import('../types').ChatResponse;
+  export type RequestMessage = import('../types/sdk-types').ChatRequestMessage;
+  export type RequestParams = import('../types/sdk-types').ChatRequestParams;
+  export type ResponseMessage = import('../types/sdk-types').ChatResponseMessage;
+  export type ResponseDelta = import('../types/sdk-types').ChatResponseDelta;
+  export type ResponseChoice = import('../types/sdk-types').ChatResponseChoice;
+  export type Response = import('../types/sdk-types').ChatResponse;
   export type AssistantConversation = ChatClientAssistantConversationAlias;
-  export type SendMessageOptions = import('../types').ChatSendMessageOptions;
+  export type SendMessageOptions = import('../types/sdk-types').ChatSendMessageOptions;
   export type ChatClientOptions = ChatClientOptionsAlias;
 }

@@ -1,6 +1,6 @@
 import { marked } from 'marked';
 
-import { ContentTransformer } from '../types';
+import { ContentTransformer } from '../types/sdk-types';
 
 type ContentTransformerOptions = {
   markdown2Html?: boolean;

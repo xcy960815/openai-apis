@@ -157,7 +157,7 @@ export interface BaseRequestParams {
         json_schema: {
           name: string;
           description?: string;
-          schema?: Record<string, any>;
+          schema?: Record<string, unknown>;
           strict?: boolean;
         };
       };
@@ -169,10 +169,10 @@ export interface BaseRequestParams {
     format: 'wav' | 'mp3' | 'flac' | 'opus' | 'pcm16';
     voice: string | { id: string };
   } | null;
-  prediction?: Record<string, any>;
+  prediction?: Record<string, unknown>;
   service_tier?: 'auto' | 'default' | 'flex' | 'priority' | string;
   safety_identifier?: string;
-  web_search_options?: Record<string, any>;
+  web_search_options?: Record<string, unknown>;
 }
 
 /**
@@ -238,7 +238,7 @@ export type Role = 'system' | 'user' | 'assistant' | 'tool' | 'function';
 export interface FunctionDef {
   name: string;
   description?: string;
-  parameters?: Record<string, any>;
+  parameters?: Record<string, unknown>;
 }
 
 /**
@@ -266,7 +266,7 @@ export interface FunctionCall {
   arguments: string;
 }
 
-export interface AnswerResponse<T = any> extends globalThis.Response {
+export interface AnswerResponse<T = unknown> extends globalThis.Response {
   json(): Promise<T>;
 }
 

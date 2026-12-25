@@ -135,7 +135,7 @@ interface BaseRequestParams {
         json_schema: {
             name: string;
             description?: string;
-            schema?: Record<string, any>;
+            schema?: Record<string, unknown>;
             strict?: boolean;
         };
     };
@@ -149,10 +149,10 @@ interface BaseRequestParams {
             id: string;
         };
     } | null;
-    prediction?: Record<string, any>;
+    prediction?: Record<string, unknown>;
     service_tier?: 'auto' | 'default' | 'flex' | 'priority' | string;
     safety_identifier?: string;
-    web_search_options?: Record<string, any>;
+    web_search_options?: Record<string, unknown>;
 }
 /**
  * @desc 公共返回的Choice参数
@@ -226,7 +226,7 @@ type Role = 'system' | 'user' | 'assistant' | 'tool' | 'function';
 interface FunctionDef {
     name: string;
     description?: string;
-    parameters?: Record<string, any>;
+    parameters?: Record<string, unknown>;
 }
 /**
  * @desc Tool definition
@@ -250,7 +250,7 @@ interface FunctionCall {
     name: string;
     arguments: string;
 }
-interface AnswerResponse<T = any> extends globalThis.Response {
+interface AnswerResponse<T = unknown> extends globalThis.Response {
     json(): Promise<T>;
 }
 interface ChatRequestMessage extends Omit<Conversation, 'messageId' | 'parentMessageId'> {
@@ -390,10 +390,10 @@ declare class ClientCore {
     /**
      * @desc 输出debug参数
      * @param {string} action
-     * @param {any[]} args
+     * @param {unknown[]} args
      * @returns {void}
      */
-    protected debugLog(action: string, ...args: any[]): void;
+    protected debugLog(action: string, ...args: unknown[]): void;
     /**
      * @desc 将消息序列化用于 Token 估算，尽量覆盖 tool/function call 元数据
      */
@@ -401,7 +401,7 @@ declare class ClientCore {
     /**
      * @description 清空promise
      */
-    protected clearablePromise<V = any>(inputPromise: PromiseLike<V>, options: ClearablePromiseOptions): Promise<V>;
+    protected clearablePromise<V = unknown>(inputPromise: PromiseLike<V>, options: ClearablePromiseOptions): Promise<V>;
     /**
      * @desc 取消对话
      * @param {string}reson
@@ -489,7 +489,6 @@ declare class FetchOpenAITransport implements OpenAITransport {
     request<R extends object>(path: string, requestInit: FetchRequestInit, abortSignal: AbortSignal): Promise<AnswerResponse<R> | void>;
     private buildApiUrl;
     private buildHeaders;
-    private createParser;
     private streamAsyncIterable;
 }
 

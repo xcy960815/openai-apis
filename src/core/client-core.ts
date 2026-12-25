@@ -12,13 +12,13 @@ import {
   OpenAITransport,
   TokenCountOptions,
   TokenCounter,
-} from '../types';
+} from '../types/sdk-types';
 import { v4 as uuidv4 } from 'uuid';
-import { InMemoryConversationStore } from '../stores';
+import { InMemoryConversationStore } from '../stores/in-memory-conversation-store';
 import { createContentTransformer } from './content-transformer';
-import { ChatgptError } from '../errors';
-import { Gpt3TokenizerTokenCounter } from '../tokenizers';
-import { FetchOpenAITransport } from '../transports';
+import { ChatgptError } from '../errors/chatgpt-error';
+import { Gpt3TokenizerTokenCounter } from '../tokenizers/js-tiktoken-token-counter';
+import { FetchOpenAITransport } from '../transports/fetch-openai-transport';
 
 /**
  * @description 客户端核心运行时，负责组合 transport、store、token counter 等公共能力
@@ -221,10 +221,10 @@ export class ClientCore {
   /**
    * @desc 输出debug参数
    * @param {string} action
-   * @param {any[]} args
+   * @param {unknown[]} args
    * @returns {void}
    */
-  protected debugLog(action: string, ...args: any[]) {
+  protected debugLog(action: string, ...args: unknown[]) {
     if (this.debug) {
       console.log(`OpenAI-apis:DEBUG:${action}`, ...args);
     }
@@ -247,7 +247,7 @@ export class ClientCore {
   /**
    * @description 清空promise
    */
-  protected clearablePromise<V = any>(
+  protected clearablePromise<V = unknown>(
     inputPromise: PromiseLike<V>,
     options: ClearablePromiseOptions,
   ) {
@@ -322,4 +322,4 @@ export class ClientCore {
 }
 
 export { ClientCore as ClientBase };
-export { ChatgptError } from '../errors';
+export { ChatgptError } from '../errors/chatgpt-error';

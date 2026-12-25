@@ -1,6 +1,6 @@
 import 'isomorphic-fetch';
 
-import { createParser, EventSourceParser } from 'eventsource-parser';
+import { createParser } from 'eventsource-parser';
 
 import {
   AnswerResponse,
@@ -8,8 +8,8 @@ import {
   FetchRequestInit,
   OpenAITransport,
   OpenAITransportOptions,
-} from '../types';
-import { ChatgptError } from '../errors';
+} from '../types/sdk-types';
+import { ChatgptError } from '../errors/chatgpt-error';
 
 export class FetchOpenAITransport implements OpenAITransport {
   private readonly apiKey: string;
@@ -43,18 +43,15 @@ export class FetchOpenAITransport implements OpenAITransport {
         statusText: response.statusText,
       };
       let errorMsg = response.statusText;
+      const data = await response.text().catch(() => '');
 
-      try {
-        const data = await response.text();
-        const json = JSON.parse(data);
-
-        if (json.error && json.error.message) {
-          errorMsg = json.error.message;
-        } else {
+      if (data) {
+        try {
+          const json = JSON.parse(data) as { error?: { message?: string } };
+          errorMsg = json?.error?.message || data;
+        } catch {
           errorMsg = data;
         }
-      } catch {
-        // ignore json parse error, use statusText
       }
 
       throw new ChatgptError(errorMsg, errorOption);
@@ -64,7 +61,11 @@ export class FetchOpenAITransport implements OpenAITransport {
       return response;
     }
 
-    const parser = this.createParser(onMessage);
+    const parser = createParser((event) => {
+      if (event.type === 'event') {
+        onMessage(event.data);
+      }
+    });
     const body = response.body;
 
     if (!body) {
@@ -87,32 +88,20 @@ export class FetchOpenAITransport implements OpenAITransport {
   private buildHeaders(extraHeaders?: HeadersInit): Headers {
     const headers = new Headers({
       Authorization: `Bearer ${this.apiKey}`,
+      'Content-Type': 'application/json',
     });
 
     if (this.organization) {
       headers.set('OpenAI-Organization', this.organization);
     }
 
-    if (!headers.has('Content-Type')) {
-      headers.set('Content-Type', 'application/json');
-    }
-
     if (extraHeaders) {
-      const normalizedHeaders = new Headers(extraHeaders);
-      normalizedHeaders.forEach((value, key) => {
+      new Headers(extraHeaders).forEach((value, key) => {
         headers.set(key, value);
       });
     }
 
     return headers;
-  }
-
-  private createParser(onMessage: (message: string) => void): EventSourceParser {
-    return createParser((event) => {
-      if (event.type === 'event') {
-        onMessage(event.data);
-      }
-    });
   }
 
   private async *streamAsyncIterable(

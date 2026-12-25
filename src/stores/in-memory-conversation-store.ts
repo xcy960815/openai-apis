@@ -1,4 +1,4 @@
-import { Conversation, ConversationStore } from '../types';
+import { Conversation, ConversationStore } from '../types/sdk-types';
 
 export class InMemoryConversationStore implements ConversationStore {
   private readonly messageStore = new Map<string, Conversation>();

@@ -1,6 +1,6 @@
-import { ChatClient } from '../../clients';
-import { InMemoryConversationStore } from '../../stores';
-import { TokenCountOptions } from '../../types';
+import { ChatClient } from '../../clients/chat-client';
+import { InMemoryConversationStore } from '../../stores/in-memory-conversation-store';
+import { TokenCountOptions } from '../../types/sdk-types';
 
 const mockedFetch = jest.fn();
 
