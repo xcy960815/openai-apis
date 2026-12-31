@@ -9,6 +9,12 @@ type ContentTransformerOptions = {
 
 const identityTransformer: ContentTransformer = (text) => text;
 
+/**
+ * 创建响应内容转换器，优先级为：`transformResponseContent` > `markdown2Html` > 原样返回。
+ *
+ * @param options 转换配置项
+ * @returns 响应文本转换函数
+ */
 export function createContentTransformer(options: ContentTransformerOptions): ContentTransformer {
   const { markdown2Html, transformResponseContent } = options;
 
