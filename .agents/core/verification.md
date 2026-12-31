@@ -38,7 +38,7 @@ git status --short
 | --- | --- |
 | 仅改 `AGENTS.md` / `.agents/` / `README.md` / 文档 | `pnpm exec prettier --check <改动文件>` 与基础检查 |
 | `src/` 核心模块改动 | `pnpm lint` 与 `pnpm test --runInBand`；涉及 `ChatClient` / `ClientCore` / `FetchOpenAITransport` 行为变化时同步更新或新增 `src/__tests__/` 单测 |
-| 公共 API、`src/types/`、`rollup.config.mjs`、`tsconfig.json` 或发布配置改动 | `pnpm lint`、`pnpm test --runInBand`、`pnpm build`，核对 `dist/index.esm.js`、`dist/index.cjs.js` 与 `types/index.d.ts` 差异（确保 `temp/` 已清理） |
+| 公共 API、`src/types/`、`rollup.config.mjs`、`tsconfig.json` 或发布配置改动 | `pnpm lint`、`pnpm test --runInBand`、`pnpm build`，核对 `dist/index.mjs`、`dist/index.cjs` 与 `types/index.d.ts` 差异（确保 `temp/` 已清理） |
 | `example/` 示例改动 | 检查导入路径与环境变量说明；如需真实联调，明确说明依赖 `.env` 与目标网关 |
 
 ### 声明文件追踪提醒

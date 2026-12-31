@@ -10,7 +10,7 @@ import json from '@rollup/plugin-json';
 import { dts } from 'rollup-plugin-dts';
 
 const isProduction = process.env.NODE_ENV === 'production';
-const external = [
+const baseExternal = [
   'crypto',
   'eventsource-parser',
   'isomorphic-fetch',
@@ -18,32 +18,17 @@ const external = [
   'js-tiktoken/lite',
   'js-tiktoken/ranks/cl100k_base',
   'js-tiktoken/ranks/o200k_base',
-  'marked',
   'uuid',
 ];
+// marked v17 is ESM-only: keep external for ESM bundlers, inline into CJS for Node require().
+const esmExternal = [...baseExternal, 'marked'];
 
-const jsConfig = {
-  input: './src/index.ts',
-  output: [
-    {
-      format: 'es',
-      file: 'dist/index.esm.js',
-      globals: {
-        crypto: 'crypto',
-      },
-    },
-    {
-      format: 'cjs',
-      file: 'dist/index.cjs.js',
-      globals: {
-        crypto: 'crypto',
-      },
-    },
-  ],
-  plugins: [
-    del({
-      targets: ['dist', 'types'],
-    }),
+function createJsPlugins({ clean = false } = {}) {
+  return [
+    clean &&
+      del({
+        targets: ['dist', 'types'],
+      }),
     nodeResolve({ preferBuiltins: true }),
     json(),
     commonjs({
@@ -54,15 +39,34 @@ const jsConfig = {
       exclude: 'node_modules/**',
       babelHelpers: 'bundled',
     }),
-    !isProduction && livereload(),
+    clean && !isProduction && livereload(),
     typescript({
       exclude: 'node_modules/**',
       useTsconfigDeclarationDir: true,
       extensions: ['.js', '.ts', '.tsx'],
     }),
     sourceMaps(),
-  ],
-  external,
+  ].filter(Boolean);
+}
+
+const esmConfig = {
+  input: './src/index.ts',
+  output: {
+    format: 'es',
+    file: 'dist/index.mjs',
+  },
+  plugins: createJsPlugins({ clean: true }),
+  external: esmExternal,
+};
+
+const cjsConfig = {
+  input: './src/index.ts',
+  output: {
+    format: 'cjs',
+    file: 'dist/index.cjs',
+  },
+  plugins: createJsPlugins({ clean: false }),
+  external: baseExternal,
 };
 
 const dtsConfig = {
@@ -74,7 +78,7 @@ const dtsConfig = {
     },
   ],
   plugins: [dts()],
-  external,
+  external: esmExternal,
 };
 
-export default [jsConfig, dtsConfig];
+export default [esmConfig, cjsConfig, dtsConfig];

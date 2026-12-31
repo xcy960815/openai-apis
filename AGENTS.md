@@ -53,7 +53,7 @@
 
 - `.env`（本机真实 API Key 与服务地址，严禁读取复述或提交）
 - `node_modules/`、`.pnpm-store/`
-- `dist/`（Rollup 输出的 `index.esm.js`、`index.cjs.js`，已 gitignore）
+- `dist/`（Rollup 输出的 `index.mjs`、`index.cjs`，已 gitignore）
 - `temp/`（TypeScript 临时声明目录，构建后会被 `rimraf temp` 删除，已 gitignore）
 - `types/index.d.ts`（Git 已跟踪的构建生成声明文件，仅通过 `pnpm build` 更新，禁止手工编辑）
 - `public/`、`package-lock.json`

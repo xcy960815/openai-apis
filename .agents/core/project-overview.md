@@ -20,7 +20,7 @@
 | `example/node/` | Node.js 示例脚本（`index.ts`、`cli.ts`、`function-calling.ts`、`README.md`），读取根目录 `.env` | 手工联调使用，不进入库产物 |
 | `example/client/` | Vite 浏览器演示示例（`index.html`、`main.ts`、`tsconfig.json`） | 手工联调使用，不进入库产物 |
 | `types/index.d.ts` | 发布给消费者的打包声明文件（Git 已跟踪） | 由 `pnpm build` 生成，不手工编辑 |
-| `dist/` | 发布产物（`index.esm.js`、`index.cjs.js`） | 由 `pnpm build` 生成，已 gitignore |
+| `dist/` | 发布产物（`index.mjs`、`index.cjs`） | 由 `pnpm build` 生成，已 gitignore |
 | `.github/workflows/` | `ci.yml`（lint/test/build，Node 14/16/18 矩阵）与 `cd.yml`（`v*` tag 自动发 npm） | 按 CI/CD 边界维护 |
 | `scripts/` | 预留脚本目录（当前为空） | 按需维护 |
 
@@ -47,7 +47,7 @@
 `pnpm build`（`NODE_ENV=production ENV=prod rollup -c rollup.config.mjs && rimraf temp`）：
 
 1. `rollup-plugin-delete` 清理 `dist/` 和 `types/`。
-2. `jsConfig` 将 `src/index.ts` 编译输出 `dist/index.esm.js` 与 `dist/index.cjs.js`（`external` 包含 `crypto`、`eventsource-parser`、`isomorphic-fetch`、`js-tiktoken` 及其子路径、`marked`、`uuid`），并由 `tsconfig.json` 将声明临时输出到 `temp/`。
+2. `esmConfig` 与 `cjsConfig` 将 `src/index.ts` 编译输出 `dist/index.mjs` 与 `dist/index.cjs`（`baseExternal` 包含 `crypto`、`eventsource-parser`、`isomorphic-fetch`、`js-tiktoken` 及其子路径、`uuid`；`marked` 为纯 ESM，仅在 ESM 产物保持 external，在 CJS 产物内联打包），并由 `tsconfig.json` 将声明临时输出到 `temp/`。
 3. `dtsConfig` 使用 `rollup-plugin-dts` 将 `temp/index.d.ts` 打包为 `types/index.d.ts`。
 4. 构建末尾执行 `rimraf temp` 清理临时目录。
 

@@ -302,8 +302,8 @@ pnpm dev
 
 发布产物包括三部分：
 
-- `dist/index.esm.js`
-- `dist/index.cjs.js`
+- `dist/index.mjs`
+- `dist/index.cjs`
 - `types/index.d.ts`
 
 当前类型构建链为：
