@@ -191,46 +191,41 @@ describe('ChatClient', () => {
 
   it('is stateless by default and requires an explicit store for follow-up history', async () => {
     const requestBodies: Array<any> = [];
-    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
-    try {
-      mockedFetch.mockImplementation(async (_url: string, init?: RequestInit) => {
-        requestBodies.push(JSON.parse(String(init?.body)));
-        return createJsonResponse({
-          id: 'chatcmpl-first',
-          object: 'chat.completion',
-          created: 1677652288,
-          choices: [
-            {
-              index: 0,
-              message: {
-                role: 'assistant',
-                content: 'Nice to meet you, Ada.',
-              },
-              finish_reason: 'stop',
+    mockedFetch.mockImplementation(async (_url: string, init?: RequestInit) => {
+      requestBodies.push(JSON.parse(String(init?.body)));
+      return createJsonResponse({
+        id: 'chatcmpl-first',
+        object: 'chat.completion',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: 'Nice to meet you, Ada.',
             },
-          ],
-        });
+            finish_reason: 'stop',
+          },
+        ],
       });
+    });
 
-      const client = new ChatClient({ apiKey: 'test-key' });
-      const firstResponse = await client.sendMessage('My name is Ada');
+    const client = new ChatClient({ apiKey: 'test-key' });
+    const firstResponse = await client.sendMessage('My name is Ada');
 
-      await expect(
-        client.sendMessage('What is my name?', {
-          parentMessageId: firstResponse.messageId,
-        }),
-      ).rejects.toThrow(
-        'parentMessageId requires a conversationStore. Pass conversationStore or withContent: true to enable history.',
-      );
+    await expect(
+      client.sendMessage('What is my name?', {
+        parentMessageId: firstResponse.messageId,
+      }),
+    ).rejects.toThrow(
+      'parentMessageId requires a conversationStore. Pass conversationStore or withContent: true to enable history.',
+    );
 
-      expect(requestBodies).toHaveLength(1);
-      expect(requestBodies[0].messages.map((message: { role: string }) => message.role)).toEqual([
-        'user',
-      ]);
-    } finally {
-      consoleErrorSpy.mockRestore();
-    }
+    expect(requestBodies).toHaveLength(1);
+    expect(requestBodies[0].messages.map((message: { role: string }) => message.role)).toEqual([
+      'user',
+    ]);
   });
 
   it('sends tool results back with role tool instead of rewriting them as user messages', async () => {
@@ -362,5 +357,575 @@ describe('ChatClient', () => {
 
     expect(tokenCounter.count).toHaveBeenCalled();
     expect(observedOptions.every((options) => options?.model === 'gpt-4o-mini')).toBe(true);
+  });
+
+  it('separates tool calls across single-item SSE chunks', async () => {
+    const calls = [
+      {
+        index: 0,
+        id: 'call_a',
+        type: 'function',
+        function: { name: 'weather', arguments: '{"city":' },
+      },
+      {
+        index: 1,
+        id: 'call_b',
+        type: 'function',
+        function: { name: 'clock', arguments: '{"zone":' },
+      },
+      { index: 1, function: { arguments: '"UTC"}' } },
+      { index: 0, function: { arguments: '"北京"}' } },
+    ];
+    const frames = calls.map((call) => ({
+      id: 'chatcmpl-tools',
+      object: 'chat.completion.chunk',
+      created: 1677652288,
+      choices: [{ index: 0, delta: { tool_calls: [call] }, finish_reason: null }],
+    }));
+
+    mockedFetch.mockResolvedValue(createSseResponse([...frames, '[DONE]']));
+
+    const client = new ChatClient({ apiKey: 'test-key' });
+    const res = await client.sendMessage('天气和时间', { stream: true });
+
+    expect(res.tool_calls).toEqual([
+      {
+        id: 'call_a',
+        type: 'function',
+        function: { name: 'weather', arguments: '{"city":"北京"}' },
+      },
+      {
+        id: 'call_b',
+        type: 'function',
+        function: { name: 'clock', arguments: '{"zone":"UTC"}' },
+      },
+    ]);
+  });
+
+  it('merges split function names for parallel tool calls by index', async () => {
+    const frames = [
+      {
+        id: 'chatcmpl-split-names',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [
+                { index: 0, id: 'call_a', type: 'function', function: { name: 'get_' } },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+      {
+        id: 'chatcmpl-split-names',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [
+                { index: 1, id: 'call_b', type: 'function', function: { name: 'get_' } },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+      {
+        id: 'chatcmpl-split-names',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [
+                { index: 0, function: { name: 'weather', arguments: '{"city":"上海"}' } },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+      {
+        id: 'chatcmpl-split-names',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [
+                { index: 1, function: { name: 'clock', arguments: '{"zone":"Asia/Shanghai"}' } },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+    ];
+
+    mockedFetch.mockResolvedValue(createSseResponse([...frames, '[DONE]']));
+
+    const client = new ChatClient({ apiKey: 'test-key' });
+    const res = await client.sendMessage('上海天气和时间', { stream: true });
+
+    expect(res.tool_calls).toEqual([
+      {
+        id: 'call_a',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"上海"}' },
+      },
+      {
+        id: 'call_b',
+        type: 'function',
+        function: { name: 'get_clock', arguments: '{"zone":"Asia/Shanghai"}' },
+      },
+    ]);
+  });
+
+  it('orders reversed tool call deltas within the same SSE chunk by index', async () => {
+    const frames = [
+      {
+        id: 'chatcmpl-reversed',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [
+                {
+                  index: 1,
+                  id: 'call_b',
+                  type: 'function',
+                  function: { name: 'clock', arguments: '{"zone":' },
+                },
+                {
+                  index: 0,
+                  id: 'call_a',
+                  type: 'function',
+                  function: { name: 'weather', arguments: '{"city":' },
+                },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+      {
+        id: 'chatcmpl-reversed',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [
+                { index: 1, function: { arguments: '"UTC"}' } },
+                { index: 0, function: { arguments: '"北京"}' } },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+    ];
+
+    mockedFetch.mockResolvedValue(createSseResponse([...frames, '[DONE]']));
+
+    const client = new ChatClient({ apiKey: 'test-key' });
+    const res = await client.sendMessage('天气和时间', { stream: true });
+
+    expect(res.tool_calls).toEqual([
+      {
+        id: 'call_a',
+        type: 'function',
+        function: { name: 'weather', arguments: '{"city":"北京"}' },
+      },
+      {
+        id: 'call_b',
+        type: 'function',
+        function: { name: 'clock', arguments: '{"zone":"UTC"}' },
+      },
+    ]);
+  });
+
+  it('keeps out-of-order streaming tool call snapshots dense and immutable', async () => {
+    const frames = [
+      {
+        id: 'chatcmpl-ooo',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [
+                {
+                  index: 1,
+                  id: 'call_b',
+                  type: 'function',
+                  function: { name: 'clock', arguments: '{"zone":' },
+                },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+      {
+        id: 'chatcmpl-ooo',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'call_a',
+                  type: 'function',
+                  function: { name: 'weather', arguments: '{"city":' },
+                },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+      {
+        id: 'chatcmpl-ooo',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [{ index: 1, function: { arguments: '"UTC"}' } }],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+      {
+        id: 'chatcmpl-ooo',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [{ index: 0, function: { arguments: '"北京"}' } }],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+    ];
+
+    const snapshots: Array<Array<{ id: string; name: string; arguments: string }> | undefined> = [];
+    mockedFetch.mockResolvedValue(createSseResponse([...frames, '[DONE]']));
+
+    const client = new ChatClient({ apiKey: 'test-key' });
+    const res = await client.sendMessage('天气和时间', {
+      stream: true,
+      onProgress: (partial) => {
+        snapshots.push(
+          partial.tool_calls?.map((call) => ({
+            id: call.id,
+            name: call.function.name,
+            arguments: call.function.arguments,
+          })),
+        );
+      },
+    });
+
+    expect(snapshots[0]).toEqual([{ id: 'call_b', name: 'clock', arguments: '{"zone":' }]);
+    expect(snapshots[1]).toEqual([
+      { id: 'call_a', name: 'weather', arguments: '{"city":' },
+      { id: 'call_b', name: 'clock', arguments: '{"zone":' },
+    ]);
+    expect(res.tool_calls).toEqual([
+      {
+        id: 'call_a',
+        type: 'function',
+        function: { name: 'weather', arguments: '{"city":"北京"}' },
+      },
+      {
+        id: 'call_b',
+        type: 'function',
+        function: { name: 'clock', arguments: '{"zone":"UTC"}' },
+      },
+    ]);
+  });
+
+  it('falls back to array position and id tracking when delta tool calls omit index', async () => {
+    const sameFrameEvents = [
+      {
+        id: 'chatcmpl-no-index-batch',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [
+                {
+                  id: 'call_a',
+                  type: 'function',
+                  function: { name: 'weather', arguments: '{"city":' },
+                },
+                {
+                  id: 'call_b',
+                  type: 'function',
+                  function: { name: 'clock', arguments: '{"zone":' },
+                },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+      {
+        id: 'chatcmpl-no-index-batch',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [
+                { function: { arguments: '"北京"}' } },
+                { function: { arguments: '"UTC"}' } },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+    ];
+
+    mockedFetch.mockResolvedValueOnce(createSseResponse([...sameFrameEvents, '[DONE]']));
+
+    const client = new ChatClient({ apiKey: 'test-key' });
+    const batchRes = await client.sendMessage('天气和时间', { stream: true });
+
+    expect(batchRes.tool_calls).toEqual([
+      {
+        id: 'call_a',
+        type: 'function',
+        function: { name: 'weather', arguments: '{"city":"北京"}' },
+      },
+      {
+        id: 'call_b',
+        type: 'function',
+        function: { name: 'clock', arguments: '{"zone":"UTC"}' },
+      },
+    ]);
+
+    const singleFrameByIdEvents = [
+      {
+        id: 'chatcmpl-no-index-id',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [
+                {
+                  id: 'call_a',
+                  type: 'function',
+                  function: { name: 'weather', arguments: '{"city":' },
+                },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+      {
+        id: 'chatcmpl-no-index-id',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [{ function: { arguments: '"北京"}' } }],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+      {
+        id: 'chatcmpl-no-index-id',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [
+                {
+                  id: 'call_b',
+                  type: 'function',
+                  function: { name: 'clock', arguments: '{"zone":' },
+                },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+      {
+        id: 'chatcmpl-no-index-id',
+        object: 'chat.completion.chunk',
+        created: 1677652288,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [{ function: { arguments: '"UTC"}' } }],
+            },
+            finish_reason: null,
+          },
+        ],
+      },
+    ];
+
+    mockedFetch.mockResolvedValueOnce(createSseResponse([...singleFrameByIdEvents, '[DONE]']));
+    const idRes = await client.sendMessage('天气和时间', { stream: true });
+
+    expect(idRes.tool_calls).toEqual([
+      {
+        id: 'call_a',
+        type: 'function',
+        function: { name: 'weather', arguments: '{"city":"北京"}' },
+      },
+      {
+        id: 'call_b',
+        type: 'function',
+        function: { name: 'clock', arguments: '{"zone":"UTC"}' },
+      },
+    ]);
+  });
+
+  it('resolves streaming responses when the stream closes without [DONE]', async () => {
+    mockedFetch.mockResolvedValue(
+      createSseResponse([
+        {
+          id: 'chatcmpl-no-done',
+          object: 'chat.completion.chunk',
+          created: 1677652288,
+          choices: [{ index: 0, delta: { role: 'assistant', content: 'Hi ' } }],
+        },
+        {
+          id: 'chatcmpl-no-done',
+          object: 'chat.completion.chunk',
+          created: 1677652289,
+          choices: [{ index: 0, delta: { content: 'there' }, finish_reason: 'stop' }],
+        },
+      ]),
+    );
+
+    const client = new ChatClient({ apiKey: 'test-key' });
+    const res = await client.sendMessage('hello', { stream: true });
+
+    expect(res.messageId).toBe('chatcmpl-no-done');
+    expect(res.content).toBe('Hi there');
+  });
+
+  it('preserves messageId and reports usage-only trailing chunks', async () => {
+    const usage = { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 };
+    const progressUsages: Array<typeof usage | undefined> = [];
+
+    mockedFetch.mockResolvedValue(
+      createSseResponse([
+        {
+          id: 'chatcmpl-usage',
+          object: 'chat.completion.chunk',
+          created: 1677652288,
+          choices: [{ index: 0, delta: { role: 'assistant', content: 'Done' } }],
+        },
+        {
+          object: 'chat.completion.chunk',
+          created: 1677652289,
+          choices: [],
+          usage,
+        },
+        '[DONE]',
+      ]),
+    );
+
+    const client = new ChatClient({ apiKey: 'test-key' });
+    const res = await client.sendMessage('finish', {
+      onProgress: (partial) => {
+        progressUsages.push(partial.detail?.usage);
+      },
+    });
+
+    expect(res.messageId).toBe('chatcmpl-usage');
+    expect(res.content).toBe('Done');
+    expect(res.detail?.usage).toEqual(usage);
+    expect(progressUsages).toEqual([undefined, usage]);
+  });
+
+  it('merges streaming function_call deltas, stores null history content for tool-only responses, and generates fallback ids', async () => {
+    const store = new InMemoryConversationStore();
+
+    mockedFetch.mockResolvedValue(
+      createSseResponse([
+        {
+          object: 'chat.completion.chunk',
+          created: 1677652288,
+          choices: [
+            {
+              index: 0,
+              delta: {
+                role: 'assistant',
+                function_call: { name: 'get_', arguments: '{"city":' },
+              },
+            },
+          ],
+        },
+        {
+          object: 'chat.completion.chunk',
+          created: 1677652289,
+          choices: [
+            {
+              index: 0,
+              delta: {
+                function_call: { name: 'weather', arguments: '"北京"}' },
+              },
+              finish_reason: 'function_call',
+            },
+          ],
+        },
+        '[DONE]',
+      ]),
+    );
+
+    const client = new ChatClient({ apiKey: 'test-key', conversationStore: store });
+    const res = await client.sendMessage('北京天气', { stream: true });
+    const stored = await store.get(res.messageId);
+
+    expect(res.messageId).toBeTruthy();
+    expect(res.function_call).toEqual({
+      name: 'get_weather',
+      arguments: '{"city":"北京"}',
+    });
+    expect(stored?.content).toBeNull();
+    expect(stored?.function_call).toEqual({
+      name: 'get_weather',
+      arguments: '{"city":"北京"}',
+    });
   });
 });

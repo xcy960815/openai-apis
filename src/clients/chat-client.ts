@@ -7,21 +7,28 @@ import {
   FetchRequestInit,
   ChatRequestMessage,
   Conversation,
-  ToolCall,
 } from '../types/sdk-types';
 import { ClientCore } from '../core/client-core';
+import { ChatStreamAccumulator, ChatStreamResult } from './chat-stream-accumulator';
 
 type ChatClientAssistantConversationAlias = import('../types/sdk-types').AssistantConversation;
 type ChatClientOptionsAlias = import('../types/sdk-types').ChatClientOptions;
 
 const MODEL = 'gpt-5-mini';
 
+/**
+ * 面向 OpenAI-compatible Chat Completions 接口的对话客户端，支持普通响应、SSE 流式响应、
+ * Tool Calling 与可插拔会话存储。
+ */
 export class ChatClient extends ClientCore {
-  /**
-   * @desc 请求参数
-   */
+  /** 默认请求参数（不包含每轮动态生成的 `messages`、`n`、`stream`） */
   private requestParams: Partial<Omit<ChatRequestParams, 'messages' | 'n' | 'stream'>>;
 
+  /**
+   * 创建 `ChatClient` 实例。
+   *
+   * @param options 客户端配置与默认请求参数
+   */
   constructor(options: ChatClientOptions) {
     const { requestParams, ...coreOptions } = options;
     super(coreOptions);
@@ -32,17 +39,18 @@ export class ChatClient extends ClientCore {
   }
 
   /**
-   * @desc completions 请求路径
+   * Chat Completions 接口相对路径。
    */
   protected get completionsPath(): string {
     return '/chat/completions';
   }
 
   /**
-   * @description 构建fetch公共请求参数
-   * @param {string} question
-   * @param {ChatSendMessageOptions} options
-   * @returns {Promise<FetchRequestInit>}
+   * 组装单次请求所需的 `fetch` 初始化参数，并按 Token 预算裁剪历史消息。
+   *
+   * @param currentMessage 本轮要发送的消息实体
+   * @param options 单次调用选项
+   * @returns 包含序列化请求体的 `FetchRequestInit`
    */
   private async getFetchRequestInit(
     currentMessage: Conversation,
@@ -73,16 +81,17 @@ export class ChatClient extends ClientCore {
   }
 
   /**
-   * @desc 获取答案
-   * @param {string} question
-   * @param {ChatSendMessageOptions} options
-   * @returns {Promise<AssistantConversation>}
+   * 发送一条消息并获取助手响应；传入 `onProgress` 时默认启用流式响应。
+   *
+   * @param question 本轮发送的文本内容（或 `role: 'tool'` 时的工具结果 JSON 字符串）
+   * @param options 上下文串联、流式回调、角色与请求参数覆盖选项
+   * @returns 完成后的助手会话消息
    */
   public async sendMessage(
     question: string,
     options: ChatSendMessageOptions = {},
   ): Promise<AssistantConversation> {
-    const { onProgress, stream = onProgress ? true : false } = options;
+    const { onProgress, stream = Boolean(onProgress) } = options;
     // 构建用户消息
     const role = options.role || 'user';
     const userMessage = this.buildConversation(role, question, options);
@@ -91,92 +100,154 @@ export class ChatClient extends ClientCore {
     }
     // 保存用户对话
     await this.upsertConversation(userMessage);
-    // 构建助手消息
-    const assistantMessage = this.buildConversation('gpt-assistant', '', {
-      ...options,
-      messageId: userMessage.messageId,
+
+    return this.clearablePromise(
+      this.executeMessageRequest(userMessage, options, stream, onProgress),
+      {
+        milliseconds: this.milliseconds,
+        message: undefined,
+      },
+    );
+  }
+
+  /**
+   * 编排请求发送、响应解析（流式/非流式）与助手原始消息持久化。
+   *
+   * @param userMessage 已保存的本轮发送消息
+   * @param options 单次调用选项
+   * @param stream 是否使用 SSE 流式响应
+   * @param onProgress 流式进度回调
+   * @returns 面向调用方返回的助手消息
+   */
+  private async executeMessageRequest(
+    userMessage: Conversation,
+    options: ChatSendMessageOptions,
+    stream: boolean,
+    onProgress?: (partialResponse: AssistantConversation) => void,
+  ): Promise<AssistantConversation> {
+    const requestInit = await this.getFetchRequestInit(userMessage, options);
+    const { assistantMessage, historyContent } = stream
+      ? await this.requestStreamResponse(requestInit, userMessage.messageId, onProgress)
+      : await this.requestJsonResponse(requestInit, userMessage.messageId);
+
+    await this.upsertConversation({
+      ...assistantMessage,
+      content: historyContent,
     });
-    let rawContent = '';
-    let rawAssistantContent: string | null = '';
-    // 包装成一个promise 发起请求
-    const responseP = new Promise<AssistantConversation>(async (resolve, reject) => {
-      try {
-        const requestInit = await this.getFetchRequestInit(userMessage, options);
-        if (stream) {
-          requestInit.onMessage = (data: string) => {
-            if (data === '[DONE]') {
-              assistantMessage.content = (assistantMessage.content || '').trim();
-              return resolve(assistantMessage);
-            }
-            const response: ChatResponse = JSON.parse(data);
-            assistantMessage.messageId = response.id;
-            if (response?.choices?.length) {
-              const delta = response.choices[0].delta;
-              if (!delta) {
-                return;
-              }
-              if (delta?.content) {
-                rawContent += delta.content;
-                rawAssistantContent = rawContent;
-                assistantMessage.content = this.transformContent(rawContent);
-              }
-              if (delta?.tool_calls) {
-                assistantMessage.tool_calls = this.mergeToolCalls(
-                  assistantMessage.tool_calls,
-                  delta.tool_calls,
-                );
-              }
-              assistantMessage.detail = response;
-              if (delta?.role) {
-                assistantMessage.role = delta.role;
-              }
-              onProgress?.(assistantMessage);
-            }
-          };
-          await this.request<ChatResponse>(this.completionsPath, requestInit).catch(reject);
-        } else {
-          // 发送数据请求
-          const response = await this.request<ChatResponse>(this.completionsPath, requestInit);
-          const data = await response?.json();
-          if (data?.id) {
-            assistantMessage.messageId = data.id;
-          }
-          if (data?.choices?.length) {
-            const message = data.choices[0].message;
-            const content = message?.content ?? '';
-            rawAssistantContent = message?.content ?? null;
-            assistantMessage.content = this.transformContent(content);
-            assistantMessage.role = message?.role || 'assistant';
-            if (message?.tool_calls) {
-              assistantMessage.tool_calls = message.tool_calls;
-            }
-            if (message?.function_call) {
-              assistantMessage.function_call = message.function_call;
-            }
-          }
-          assistantMessage.detail = data;
-          resolve(assistantMessage);
+
+    return assistantMessage;
+  }
+
+  /**
+   * 消费 SSE 流式响应并聚合分片；收到 `[DONE]` 或连接正常关闭时均会结束。
+   *
+   * @param requestInit 请求参数
+   * @param parentMessageId 关联的本轮用户/工具消息 ID
+   * @param onProgress 每次收到有效分片时触发的不可变快照回调
+   * @returns 流式聚合完成结果
+   */
+  private requestStreamResponse(
+    requestInit: FetchRequestInit,
+    parentMessageId: string,
+    onProgress?: (partialResponse: AssistantConversation) => void,
+  ): Promise<ChatStreamResult> {
+    const accumulator = new ChatStreamAccumulator(parentMessageId, (text) =>
+      this.transformContent(text),
+    );
+
+    return new Promise<ChatStreamResult>((resolve, reject) => {
+      let settled = false;
+
+      const finish = () => {
+        if (settled) {
+          return;
         }
-      } catch (error) {
-        console.error('OpenAI EventStream error', error);
-        return reject(error);
-      }
-    }).then(async (Conversation) => {
-      const historyConversation = {
-        ...Conversation,
-        content: rawAssistantContent,
+        settled = true;
+        resolve(accumulator.finalize(() => this.uuid));
       };
 
-      return this.upsertConversation(historyConversation).then(() => {
-        return Conversation;
-      });
-    });
-    return this.clearablePromise(responseP, {
-      milliseconds: this.milliseconds,
-      message: undefined,
+      const fail = (error: unknown) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        reject(error);
+      };
+
+      requestInit.onMessage = (data: string) => {
+        if (settled) {
+          return;
+        }
+
+        const payload = data.trim();
+        if (!payload) {
+          return;
+        }
+
+        if (payload === '[DONE]') {
+          finish();
+          return;
+        }
+
+        try {
+          const chunk = JSON.parse(payload) as ChatResponse;
+          if (accumulator.push(chunk)) {
+            onProgress?.(accumulator.getSnapshot());
+          }
+        } catch (error) {
+          fail(error);
+        }
+      };
+
+      this.request<ChatResponse>(this.completionsPath, requestInit).then(finish, fail);
     });
   }
 
+  /**
+   * 发起非流式请求并将 JSON 响应规范化为统一的聚合结果结构。
+   *
+   * @param requestInit 请求参数
+   * @param parentMessageId 关联的本轮用户/工具消息 ID
+   * @returns 规范化后的响应与历史原始文本
+   */
+  private async requestJsonResponse(
+    requestInit: FetchRequestInit,
+    parentMessageId: string,
+  ): Promise<ChatStreamResult> {
+    const assistantMessage = this.buildConversation('gpt-assistant', '', {
+      messageId: parentMessageId,
+    });
+    const response = await this.request<ChatResponse>(this.completionsPath, requestInit);
+    const data = await response?.json();
+    const message = data?.choices?.[0]?.message;
+    const historyContent = message?.content ?? null;
+
+    assistantMessage.messageId = data?.id || this.uuid;
+    assistantMessage.detail = data;
+
+    if (message) {
+      assistantMessage.content = this.transformContent(historyContent ?? '');
+      assistantMessage.role = message.role || 'assistant';
+      if (message.tool_calls) {
+        assistantMessage.tool_calls = message.tool_calls;
+      }
+      if (message.function_call) {
+        assistantMessage.function_call = message.function_call;
+      }
+    }
+
+    return {
+      assistantMessage,
+      historyContent,
+    };
+  }
+
+  /**
+   * 将内部会话消息转换为 Chat Completions 请求体中的 `messages` 元素。
+   *
+   * @param message 会话消息对象
+   * @returns 去除内部标识字段后的请求消息
+   */
   private toChatRequestMessage(message: Conversation): ChatRequestMessage {
     const requestMessage: ChatRequestMessage = {
       role: message.role,
@@ -202,52 +273,13 @@ export class ChatClient extends ClientCore {
     return requestMessage;
   }
 
-  private mergeToolCalls(
-    currentToolCalls: Array<ToolCall> | undefined,
-    deltaToolCalls: Array<ToolCall>,
-  ): Array<ToolCall> {
-    const nextToolCalls = currentToolCalls ? [...currentToolCalls] : [];
-
-    deltaToolCalls.forEach((toolCall, index) => {
-      const existingToolCall = nextToolCalls[index];
-
-      if (!existingToolCall) {
-        nextToolCalls[index] = {
-          id: toolCall.id || '',
-          type: toolCall.type || 'function',
-          function: {
-            name: toolCall.function?.name || '',
-            arguments: toolCall.function?.arguments || '',
-          },
-        };
-        return;
-      }
-
-      if (toolCall.id) {
-        existingToolCall.id = toolCall.id;
-      }
-
-      if (toolCall.type) {
-        existingToolCall.type = toolCall.type;
-      }
-
-      if (toolCall.function?.name) {
-        existingToolCall.function.name = `${existingToolCall.function.name || ''}${toolCall.function.name}`;
-      }
-
-      if (toolCall.function?.arguments) {
-        existingToolCall.function.arguments = `${existingToolCall.function.arguments || ''}${toolCall.function.arguments}`;
-      }
-    });
-
-    return nextToolCalls;
-  }
-
   /**
-   * @desc 获取会话消息历史
-   * @param {Conversation} currentMessage
-   * @param {Required<ChatSendMessageOptions>} options
-   * @returns {Promise<{ messages: ChatRequestMessage[]; }>}
+   * 按 `parentMessageId` 回溯会话历史，并在 `maxModelTokens - maxResponseTokens` 预算内组装请求消息与 `max_tokens`。
+   *
+   * @param currentMessage 本轮要发送的消息
+   * @param options 含 `systemMessage` 与 `parentMessageId` 的发送选项
+   * @param model 用于选择 Tokenizer 的目标模型名
+   * @returns 裁剪后的消息列表与本次允许的最大输出 Token 数
    */
   private async getConversationHistory(
     currentMessage: Conversation,
@@ -300,26 +332,7 @@ export class ChatClient extends ClientCore {
         break;
       }
 
-      const historyConversation: ChatRequestMessage = {
-        role: parentMessage.role,
-        content: parentMessage.content,
-      };
-
-      if (parentMessage.name) {
-        historyConversation.name = parentMessage.name;
-      }
-
-      if (parentMessage.tool_call_id) {
-        historyConversation.tool_call_id = parentMessage.tool_call_id;
-      }
-
-      if (parentMessage.tool_calls) {
-        historyConversation.tool_calls = parentMessage.tool_calls;
-      }
-
-      if (parentMessage.function_call) {
-        historyConversation.function_call = parentMessage.function_call;
-      }
+      const historyConversation = this.toChatRequestMessage(parentMessage);
 
       // 计算当前历史消息的 Token
       const historyTokenCount = await this.getTokenCount(
@@ -350,7 +363,7 @@ export class ChatClient extends ClientCore {
 }
 
 /**
- * @desc gpt 模型模块
+ * `ChatClient` 关联类型命名空间。
  */
 export namespace ChatClient {
   export type RequestMessage = import('../types/sdk-types').ChatRequestMessage;
